@@ -709,6 +709,28 @@
   <!-- ==========================================================================
        JAVASCRIPT LOGIC
        ========================================================================== -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script>
+    // Firebase Configuration
+    const firebaseConfig = {
+      apiKey: "AIzaSyCOwHXEIrQXZeRgEOFEwJiqLPExjsf6p9I",
+      authDomain: "monu-cctv-meerut.firebaseapp.com",
+      projectId: "monu-cctv-meerut",
+      storageBucket: "monu-cctv-meerut.firebasestorage.app",
+      messagingSenderId: "917289078141",
+      appId: "1:917289078141:web:9accb4304016769afad014",
+      measurementId: "G-M4PN3V5Y01"
+    };
+
+    // Initialize Firebase
+    firebase.initializeApp(firebaseConfig);
+
+    // Connect Firestore
+    const db = firebase.firestore();
+
+    console.log("Firebase Connected Successfully!");
+  </script>
   <script>
     // --------------------------------------------------------------------------
     // 1. AUTO-SWITCHING 5-IMAGE CAROUSEL ENGINE
@@ -849,127 +871,113 @@
 
     let currentRating = 5;
 
-    // Star Picker Interaction
-    document.addEventListener('DOMContentLoaded', () => {
-      const starPicker = document.getElementById('starPicker');
-      if (starPicker) {
-        const stars = starPicker.querySelectorAll('i');
-        stars.forEach(star => {
-          star.addEventListener('click', (e) => {
-            currentRating = parseInt(e.target.getAttribute('data-value'));
-            updateStarDisplay(currentRating);
+    // Load only approved reviews from Firebase
+    async function initReviewsSection() {
+      const container = document.getElementById("reviewsContainer");
+      container.innerHTML = "<p>Loading reviews...</p>";
+
+      try {
+        const snapshot = await db.collection("reviews")
+          .where("status", "==", "approved")
+          .get();
+
+        const reviews = [];
+
+        snapshot.forEach(doc => {
+          reviews.push({
+            id: doc.id,
+            ...doc.data()
           });
         });
+
+        reviews.sort((a, b) =>
+          (b.createdAt?.toMillis?.() || 0) -
+          (a.createdAt?.toMillis?.() || 0)
+        );
+
+        renderReviews(reviews);
+
+      } catch (error) {
+        console.error("Review loading error:", error);
+        container.textContent = "Unable to load reviews.";
       }
-    });
-
-    function updateStarDisplay(rating) {
-      const stars = document.querySelectorAll('#starPicker i');
-      stars.forEach((star, index) => {
-        if (index < rating) {
-          star.classList.add('selected');
-        } else {
-          star.classList.remove('selected');
-        }
-      });
     }
 
-    function getStoredReviews() {
-      const stored = localStorage.getItem('monu_security_reviews');
-      if (!stored) {
-        // Save defaults first time
-        localStorage.setItem('monu_security_reviews', JSON.stringify(defaultReviews));
-        return defaultReviews;
-      }
-      return JSON.parse(stored);
-    }
-
-    function initReviewsSection() {
-      const reviews = getStoredReviews();
-      renderReviews(reviews);
-    }
-
+    // Display reviews
     function renderReviews(reviews) {
-      const container = document.getElementById('reviewsContainer');
-      if (!container) return;
-
-      container.innerHTML = '';
+      const container = document.getElementById("reviewsContainer");
+      container.innerHTML = "";
 
       reviews.forEach(rev => {
-        let starHTML = '';
-        for (let i = 0; i < 5; i++) {
-          if (i < rev.rating) {
-            starHTML += '<i class="fa-solid fa-star"></i> ';
-          } else {
-            starHTML += '<i class="fa-regular fa-star" style="color:#cbd5e1;"></i> ';
-          }
-        }
+        const stars = "★".repeat(rev.rating) + "☆".repeat(5 - rev.rating);
 
-        const initials = rev.name.split(' ').map(n => n[0]).join('').toUpperCase().substring(0,2) || 'C';
+        const card = document.createElement("div");
+        card.className = "review-card";
 
-        const card = document.createElement('div');
-        card.className = 'review-card';
         card.innerHTML = `
           <div>
-            <div class="review-stars">${starHTML}</div>
-            <p class="review-text">"${escapeHTML(rev.text)}"</p>
+            <div class="review-stars">${stars}</div>
+            <p class="review-text">
+              "${escapeHTML(rev.text)}"
+            </p>
           </div>
           <div class="review-author">
-            <div class="author-avatar">${initials}</div>
+            <div class="author-avatar">
+              ${escapeHTML(rev.name.charAt(0).toUpperCase())}
+            </div>
             <div class="author-details">
               <h4>${escapeHTML(rev.name)}</h4>
               <p>${escapeHTML(rev.location)}</p>
             </div>
           </div>
         `;
+
         container.appendChild(card);
       });
     }
 
-    function handleReviewSubmit(e) {
+    // Submit review to Firebase
+    async function handleReviewSubmit(e) {
       e.preventDefault();
-      const name = document.getElementById('revName').value.trim();
-      const location = document.getElementById('revLoc').value.trim();
-      const text = document.getElementById('revText').value.trim();
+
+      const name = document.getElementById("revName").value.trim();
+      const location = document.getElementById("revLoc").value.trim();
+      const text = document.getElementById("revText").value.trim();
 
       if (!name || !location || !text) return;
 
-      const newReview = {
-        id: Date.now(),
-        name: name,
-        location: location,
-        rating: currentRating,
-        text: text
-      };
+      try {
+        await db.collection("reviews").add({
+          name: name,
+          location: location,
+          rating: currentRating,
+          text: text,
+          status: "pending",
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
 
-      const existingReviews = getStoredReviews();
-      existingReviews.unshift(newReview); // prepend new review
+        alert("Thank you! Your review has been submitted for approval.");
 
-      // Store in LocalStorage
-      localStorage.setItem('monu_security_reviews', JSON.stringify(existingReviews));
+        document.getElementById("reviewForm").reset();
 
-      // Re-render
-      renderReviews(existingReviews);
+        currentRating = 5;
+        updateStarDisplay(5);
 
-      // Reset Form
-      document.getElementById('reviewForm').reset();
-      currentRating = 5;
-      updateStarDisplay(5);
-
-      // Success notification feedback
-      alert('Thank you! Your review has been saved and published successfully.');
+      } catch (error) {
+        console.error("Review submission error:", error);
+        alert("Review could not be submitted. Please try again.");
+      }
     }
 
+    // Escape HTML for safe display
     function escapeHTML(str) {
-      return str.replace(/[&<>'"]/g, 
-        tag => ({
-          '&': '&amp;',
-          '<': '&lt;',
-          '>': '&gt;',
-          "'": '&#39;',
-          '"': '&quot;'
-        }[tag] || tag)
-      );
+      return String(str).replace(/[&<>'"]/g, tag => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        "'": '&#39;',
+        '"': '&quot;'
+      }[tag]));
     }
 
     // --------------------------------------------------------------------------
