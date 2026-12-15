@@ -956,7 +956,14 @@
           createdAt: firebase.firestore.FieldValue.serverTimestamp()
         });
 
-        alert("Thank you! Your review has been submitted for approval.");
+        alert("Thank you for your review.");
+        setTimeout(() => {
+          const goToGoogle = confirm( "Thank you for your review! Would you also like to review us on Google?");
+
+          if (goToGoogle) {
+              window.open("https://g.page/r/CQbfTYeRxThbEAE/review", "_blank");
+          }
+        }, 300);
 
         document.getElementById("reviewForm").reset();
 
